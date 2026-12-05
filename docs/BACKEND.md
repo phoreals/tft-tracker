@@ -24,6 +24,8 @@ app/api/
 │   └── route.ts              POST (add original players)
 ├── migrate/
 │   └── route.ts              POST (one-time: legacy keys → Set 17 namespace)
+├── repair-rollover/
+│   └── route.ts              GET (dry run) / POST (fix previous set after a late SETS update)
 └── cron/
     └── route.ts              GET (Vercel Cron trigger, auth required)
 
@@ -166,6 +168,29 @@ split-brain window before the Set 18 rollover. No-op (400) in mock mode.
 
 **Response**: `{ players: number, migrated: number, results: [{ puuid, name, copied }] }`
 
+### `GET|POST /api/repair-rollover`
+One-off, **idempotent** repair for when a new set launches before its `SETS`
+entry is deployed. In that gap sync keeps writing to the previous set's
+namespace: the new ladder's ranks get appended to its `history` and overwrite
+(or, for players still in placements, delete) its `current`. Matches are safe
+thanks to the `tft_set_number` guard. Targets the set immediately before the
+active set.
+
+- **history**: drops snapshots dated on/after the active set's start whose
+  `wins + losses` fell below the last pre-rollover snapshot (ranked W/L only
+  grows within a set, so a drop means the ladder reset).
+- **current**: rebuilt from the last surviving snapshot unless the stored value's
+  W/L is not below it (still plausibly from the old set).
+
+`GET` is a dry run that writes nothing; `POST` applies. Review the dry run's
+`keptPostRolloverSnapshots`—a reset player who played more new-set games than
+their old-set total would slip past the W/L check. No-op (400) in mock mode.
+
+**Response**: `{ applied, repairedSet, rolloverDate, playersChanged, results: [{ puuid, name, droppedSnapshots, keptPostRolloverSnapshots, currentBefore, currentAfter, currentChanged, note? }] }`
+
+Used once for the Set 18 → 19 rollover (Set 19 launched 2026-12-02; the
+registry entry landed 2026-12-04).
+
 ## Riot API Client (`lib/riot.ts`)
 
 All calls go through `riotFetch<T>(url)` which adds the `X-Riot-Token` header.
@@ -300,5 +325,5 @@ Currently hardcoded to `na1` platform / `americas` regional routing. To support 
 4. Consume it in the frontend component
 
 ### Adding a new TFT set
-1. Append a `{ number, label, start, end }` entry to the `SETS` registry in `lib/utils.ts` (update the previous set's `end` if it changed).
+1. Append a `{ number, label, start, end }` entry to the `SETS` registry in `lib/utils.ts` (update the previous set's `end` if it changed). Deploy it **before** the start date—if the set is already live, the previous set's rank/history gets polluted; deploy, then run `GET /api/repair-rollover` (dry run) and `POST` it.
 2. That's it — at the new set's `start` date it becomes active automatically: sync writes to its namespace, the previous set freezes as an archive, and the global switcher begins showing both. Run `POST /api/migrate` once (optional; getters also self-migrate) if legacy un-namespaced keys still exist.

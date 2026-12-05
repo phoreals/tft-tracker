@@ -187,6 +187,16 @@ export async function appendPlayerHistory(
   await redis.set(facetKey(puuid, setNumber, "history"), trimmed);
 }
 
+// Overwrite a set's whole history. Only for one-off repairs (see
+// /api/repair-rollover); sync should use appendPlayerHistory.
+export async function setPlayerHistory(
+  puuid: string,
+  setNumber: number,
+  history: HistorySnapshot[]
+): Promise<void> {
+  await redis.set(facetKey(puuid, setNumber, "history"), history);
+}
+
 // --- Matches ---
 
 export async function getPlayerMatches(
