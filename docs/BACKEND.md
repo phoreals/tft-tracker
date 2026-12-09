@@ -136,6 +136,8 @@ Sync a single player by PUUID. The entire 50s budget is dedicated to that one pl
 
 **Response**: `{ totalAdded: number, matchesRemaining: number, maxRateLimitMs: number, batches: number, matchErrors: number }`
 
+**Archived-set backfill (`?set=N`)**: when `N` is a started set other than the active one, runs a **match-only** backfill into that set's archive. Match IDs are bounded to the set's `[start, end]` window (`startTime` + `endTime`), so newer-set games can't crowd its matches out; rank/history are never written (Riot's league entry is the live ladder), and the player's `syncedAt` queue position is untouched. Repeat until `matchesRemaining` is 0. Used to fill gaps left when a set ends with unsynced games—e.g. a late `SETS` update, where the old code hit 15 consecutive new-set matches and stopped before reaching the old set's tail. 400 for an unknown or not-yet-started set.
+
 **Error responses**: 404 if puuid not in tracked players. 500 with `{ error }` for other failures. Rate limit that exceeds the budget returns 200 with `matchesRemaining: 1, maxRateLimitMs: <ms>` (same retryable pattern as the bulk sync).
 
 ### `POST /api/seed`
@@ -182,6 +184,7 @@ active set.
 - **current**: rebuilt from the last surviving snapshot unless the stored value's
   W/L is not below it (still plausibly from the old set).
 
+It does **not** repair match gaps—follow it with `POST /api/sync/{puuid}?set={previous}` per player.
 `GET` is a dry run that writes nothing; `POST` applies. Review the dry run's
 `keptPostRolloverSnapshots`—a reset player who played more new-set games than
 their old-set total would slip past the W/L check. No-op (400) in mock mode.
