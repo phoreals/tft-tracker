@@ -123,7 +123,9 @@ export async function getMatchIds(
 
 // Fetch all match IDs by paginating through the API.
 // Pass startTime (Unix seconds) to scope to a specific time window.
-export async function getAllMatchIds(puuid: string, startTime?: number, deadlineMs?: number): Promise<string[]> {
+// startTime / endTime are epoch seconds. endTime bounds the window for archived
+// sets, so newer-set games can't crowd the archived set's matches out.
+export async function getAllMatchIds(puuid: string, startTime?: number, deadlineMs?: number, endTime?: number): Promise<string[]> {
   const all: string[] = [];
   let start = 0;
   const pageSize = 100;
@@ -131,6 +133,7 @@ export async function getAllMatchIds(puuid: string, startTime?: number, deadline
     if (deadlineMs !== undefined && Date.now() > deadlineMs) break;
     const params = new URLSearchParams({ start: String(start), count: String(pageSize) });
     if (startTime != null) params.set("startTime", String(startTime));
+    if (endTime != null) params.set("endTime", String(endTime));
     const batch = await riotFetch<string[]>(
       `${REGIONAL_HOST}/tft/match/v1/matches/by-puuid/${puuid}/ids?${params}`,
       3,
