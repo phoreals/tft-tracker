@@ -171,28 +171,34 @@ split-brain window before the Set 18 rollover. No-op (400) in mock mode.
 **Response**: `{ players: number, migrated: number, results: [{ puuid, name, copied }] }`
 
 ### `GET|POST /api/repair-rollover`
-One-off, **idempotent** repair for when a new set launches before its `SETS`
-entry is deployed. In that gap sync keeps writing to the previous set's
-namespace: the new ladder's ranks get appended to its `history` and overwrite
-(or, for players still in placements, delete) its `current`. Matches are safe
-thanks to the `tft_set_number` guard. Targets the set immediately before the
-active set.
+One-off, **idempotent** repair for set-boundary mistakes in `SETS`. Sync writes
+to whatever `getActiveSet()` returns, so a wrong boundary files one set's ranked
+data under another:
 
-- **history**: drops snapshots dated on/after the active set's start whose
-  `wins + losses` fell below the last pre-rollover snapshot (ranked W/L only
-  grows within a set, so a drop means the ladder reset).
-- **current**: rebuilt from the last surviving snapshot unless the stored value's
-  W/L is not below it (still plausibly from the old set).
+- **Start too early** (Set 18 was first registered as starting 07-30, fixed to
+  08-26): the old set's last weeks of rank snapshots land in the new set's
+  history, and the old set's archive freezes early.
+- **Entry added late** (Set 19 launched 2026-12-02, registered 2026-12-04): the
+  new ladder's ranks land in the old set's `history`/`current`, and players
+  still in placements have the old set's `current` deleted.
 
-It does **not** repair match gaps—follow it with `POST /api/sync/{puuid}?set={previous}` per player.
+Per player, over every started set (oldest first):
+1. **Misfiled**: snapshots dated before a set's start move to the previous set
+   (merged by date; the previous set's own entry wins a clash).
+2. **Reset**: in the set before the active one, snapshots dated on/after the
+   active set's start are dropped if `wins + losses` fell below the last earlier
+   snapshot, or if there is no earlier snapshot (never placed that set).
+3. **Current** (archived sets only): rebuilt from the last surviving snapshot
+   unless the stored value's W/L is not below it. No snapshots = never placed,
+   so `current` is cleared (Unranked)—except the oldest set, whose legacy
+   fallback would resurrect it. The active set is left to sync.
+
+Matches are not touched; fill gaps with `POST /api/sync/{puuid}?set=N`.
 `GET` is a dry run that writes nothing; `POST` applies. Review the dry run's
-`keptPostRolloverSnapshots`—a reset player who played more new-set games than
-their old-set total would slip past the W/L check. No-op (400) in mock mode.
+`keptPostRollover`—a reset player who played more new-set games than their
+old-set total would slip past the W/L check. No-op (400) in mock mode.
 
-**Response**: `{ applied, repairedSet, rolloverDate, playersChanged, results: [{ puuid, name, droppedSnapshots, keptPostRolloverSnapshots, currentBefore, currentAfter, currentChanged, note? }] }`
-
-Used once for the Set 18 → 19 rollover (Set 19 launched 2026-12-02; the
-registry entry landed 2026-12-04).
+**Response**: `{ applied, activeSet, playersChanged, results: [{ puuid, name, changes: [{ set, movedOut, movedIn, dropped, keptPostRollover, currentBefore, currentAfter }] }] }`
 
 ## Riot API Client (`lib/riot.ts`)
 
